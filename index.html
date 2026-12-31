@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; img-src blob: data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>H5</title>
+<style>
+body{margin:0;background:#0b2387;color:white;font:16px/1.7 system-ui,sans-serif;display:grid;place-items:center;height:100vh;height:100dvh;text-align:center}
+main{padding:2rem}button{border:1px solid #fff9;font:inherit;background:none;color:inherit;padding:.5rem 1.5rem;border-radius:2rem}
+</style></head><body>
+<main><p id="status" role="status">正在打开…</p><button hidden onclick="location.reload()">重新加载</button><noscript>请启用 JavaScript</noscript></main>
+<script>
+(async()=>{
+ const status=document.getElementById('status');
+ const token=location.hash.slice(1);
+ const invalid=()=>{status.textContent='链接无效，请使用完整的分享链接打开。'};
+ if(!/^[a-zA-Z0-9_-]{43}$/.test(token))return invalid();
+ if(!window.crypto||!crypto.subtle){status.textContent='请使用新版浏览器打开完整链接。';return}
+ try{
+ const key=await crypto.subtle.importKey('raw',Uint8Array.from(atob(token.replace(/-/g,'+').replace(/_/g,'/')+'='),c=>c.charCodeAt(0)),'AES-GCM',false,['decrypt']);
+ const read=async n=>{
+  for(let attempt=0;;attempt++){
+   const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),30000);
+   try{
+    const r=await fetch('./'+n+'.bin',{signal:controller.signal,referrerPolicy:'no-referrer',credentials:'omit'});
+    if(!r.ok)throw Error('network');
+    const b=new Uint8Array(await r.arrayBuffer());
+    return new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:b.subarray(0,12)},key,b.subarray(12)));
+   }catch(e){if(e.name==='OperationError'||attempt>=2)throw e}
+   finally{clearTimeout(timer)}
+  }
+ };
+ const decode=b=>new TextDecoder().decode(b);
+ const content=decode(await read(0));
+ document.open();document.write(content);document.close();
+ const load=async n=>{
+  const b=await read(n);
+  let p=b.indexOf(10)+1;
+  const sizes=JSON.parse(decode(b.subarray(0,p)));
+  for(const [id,size] of sizes){
+   const image=document.querySelector('img[data-id="'+id+'"]');
+   if(image)image.src=URL.createObjectURL(new Blob([b.subarray(p,p+size)],{type:'image/jpeg'}));
+   p+=size;
+  }
+ };
+ const retry=document.createElement('button');
+ retry.textContent='图片加载失败，点击重试';
+ retry.style.cssText='position:fixed;left:50%;top:12%;transform:translateX(-50%);background:#10142b;color:white;padding:12px 18px;border-radius:24px;z-index:1000;white-space:nowrap';
+ const pending=new Set([1,2,3]);
+ const start=()=>{retry.remove();for(const i of pending)load(i).then(()=>pending.delete(i)).catch(()=>document.body.appendChild(retry))};
+ retry.onclick=start;start();
+ }catch(e){
+  if(e.name==='OperationError')return invalid();
+  status.textContent='加载失败，请检查网络后重试。';
+  document.querySelector('button').hidden=false;
+ }
+})();
+</script></body></html>
